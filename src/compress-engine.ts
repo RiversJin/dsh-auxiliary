@@ -20,6 +20,8 @@ import {
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { BlockAssembler, createUserMessage, type ContentBlock, type Message, type TokenUsage, type ToolSchema } from '@deepseek-ai/dsh-llm';
+import type { TokenMeter } from '@deepseek-ai/dsh-token-meter';
+import { pruneColdToolResults, resolveColdTurn } from './cold-prune.js';
 import { PLUGIN_NAME } from './config.js';
 import { compactRoute } from './compact-router.js';
 import type { ResolvedEngineConfig, ResolvedPluginConfig } from './config.js';
@@ -68,6 +70,7 @@ export class CompressEngine extends BasicCompactionEngine {
   private readonly compressPrompt: string;
   private readonly auxRoute: () => { provider: string; model: string } | undefined;
   private readonly getEngineConfig: () => ResolvedEngineConfig;
+  private readonly coldPruneCheckedTurns = new WeakMap<object, number>();
 
   constructor(
     ctx: Context,
@@ -102,12 +105,43 @@ export class CompressEngine extends BasicCompactionEngine {
     (this as unknown as { config: ResolvedConfig }).config = next;
   }
 
+  /** Run at most one cold-prune decision for each live turn. */
+  private maybeColdPrune(agent: Agent): void {
+    const config = this.getEngineConfig().coldPrune;
+    if (!config.enabled) return;
+    const coldTurn = resolveColdTurn(agent.session.events, config.protectRecentTurns);
+    if (coldTurn === undefined || this.coldPruneCheckedTurns.get(agent.session) === coldTurn.turn) return;
+    this.coldPruneCheckedTurns.set(agent.session, coldTurn.turn);
+    if (coldTurn.idleMs < config.idleMs) return;
+    const pruner = this.ctx.get('toolResultPruner');
+    if (pruner === undefined) {
+      this.ctx.logger.warn('dsh-auxiliary: cold prune is enabled but toolResultPruner is unavailable');
+      return;
+    }
+    const result = pruneColdToolResults(
+      agent.session,
+      pruner,
+      (message) => this.ctx.tokenMeter.estimateMessage(message),
+      config,
+    );
+    if (result !== undefined) {
+      this.ctx.logger.info(`cold tool-result prune: pruned ${result.pruned} results after ${Math.floor(result.idleMs / 3_600_000)}h idle (~${result.tokensSaved} tokens, ${result.charsRemoved} chars removed)`);
+    }
+  }
+
   override compactIfNeeded(
     agent: Agent,
     trigger: CompactionTrigger,
     signal: AbortSignal,
   ): Promise<CompactionResult | null> {
     this.syncEngineConfig();
+    if (trigger === 'pressure') {
+      try {
+        this.maybeColdPrune(agent);
+      } catch (error) {
+        this.ctx.logger.warn(`dsh-auxiliary: cold tool-result prune failed: ${error instanceof Error ? error.message : String(error)}; continuing the turn`);
+      }
+    }
     return super.compactIfNeeded(agent, trigger, signal);
   }
 

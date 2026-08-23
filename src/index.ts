@@ -28,6 +28,7 @@ export { registerSubagentRouter } from './subagent-router.js';
 export { installTitleRouter, titleRoute } from './title-router.js';
 export { installCompactRouter, compactRoute } from './compact-router.js';
 export { CompressEngine, installCompressionEngine } from './compress-engine.js';
+export { pruneColdToolResults, resolveColdTurn } from './cold-prune.js';
 export { registerImagegenTool } from './imagegen-tool.js';
 
 /** Cordis plugin name used by loader diagnostics. */

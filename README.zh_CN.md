@@ -107,6 +107,8 @@ compact:
 
 **压缩阈值**：上下文压缩卡片提供滑条和右侧的百分比输入框（17%–99%）。保存阈值会同时启用压缩引擎并写入 `engine.thresholdRatio`，上下文使用率达到该比例后自动触发压缩；阈值必须高于保留比例（`engine.retainRatio`，默认 16%）。引擎会在每次压缩检查前读取最新配置，因此保存后无需重启。
 
+**冷会话工具结果整理**（可选）：`engine.coldPrune.enabled: true` 会在长时间闲置后的第一个模型步骤前，调用同一 realm 中的 `toolResultPruner`，无模型地裁剪旧的超长工具结果。它保护最近若干完整回合，并在预计节省量低于门槛时完全不写入日志；整理后仍由普通上下文阈值决定是否需要语义摘要。该功能必须与 `@deepseek-ai/dsh-compaction-tool-result-pruner` 一起挂载。
+
 ### 审批模型（@dsh-plugin/dsh-approve-for-me 联动）
 
 [@dsh-plugin/dsh-approve-for-me](https://github.com/dsh-plugins/dsh-approve-for-me) 提供类 Codex 的自动审批；在 `review` 模式下由轻量审查模型裁决每条审批提示。**审批模型** 卡片为审查提供独立模型：
@@ -271,6 +273,11 @@ harness 的 LLM 抽象只处理文本，因此生图直接对话提供商的 **O
       compactionRetries: 1
       maxOverflowRetries: 1
       auto: true
+      coldPrune:
+        enabled: false                     # 长时间闲置后的无模型工具结果整理
+        idleHours: 24
+        protectRecentTurns: 2
+        minSavedTokens: 4096
       compressPrompt: "..."                # 自定义压缩指令
 ```
 

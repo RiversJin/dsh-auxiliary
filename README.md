@@ -110,6 +110,8 @@ The listener is always installed and is a pure pass-through until a complete rou
 
 **Compaction threshold**: the Context compaction card exposes a slider plus a precise percentage input (17%–99%). Saving the threshold also enables the compression engine and writes `engine.thresholdRatio`, so compaction fires automatically once context usage reaches that percentage; the threshold must stay above the retention ratio (`engine.retainRatio`, 16% by default). The engine refreshes the policy before every pressure check, so no restart is needed after saving.
 
+**Cold-session tool-result pruning** *(optional)*: `engine.coldPrune.enabled: true` invokes the `toolResultPruner` from the same realm before the first model step after a long idle gap. It trims oversized old tool results without a model call, protects a configurable number of recent completed turns, and writes nothing when the estimated savings stay below the configured gate. Normal context pressure is remeasured afterwards and remains responsible for semantic summarization. Mount `@deepseek-ai/dsh-compaction-tool-result-pruner` alongside this engine.
+
 ### Approval model (@dsh-plugin/dsh-approve-for-me hookup)
 
 [@dsh-plugin/dsh-approve-for-me](https://github.com/dsh-plugins/dsh-approve-for-me) adds codex-style auto-approval; in `review` mode a lightweight reviewer model decides each approval prompt. The **Approval model** card gives the review a dedicated model:
@@ -274,6 +276,11 @@ All fields are optional; defaults are shown.
       compactionRetries: 1
       maxOverflowRetries: 1
       auto: true
+      coldPrune:
+        enabled: false                     # model-free cleanup after a long idle gap
+        idleHours: 24
+        protectRecentTurns: 2
+        minSavedTokens: 4096
       compressPrompt: "..."                # custom compression instruction
 ```
 

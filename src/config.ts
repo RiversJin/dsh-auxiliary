@@ -92,6 +92,12 @@ const Config = z.object({
     compactionRetries: z.number().step(1).min(0).default(1),
     maxOverflowRetries: z.number().step(1).min(0).default(1),
     auto: z.boolean().default(true),
+    coldPrune: z.object({
+      enabled: z.boolean().default(false),
+      idleHours: z.number().min(0.01).default(24),
+      protectRecentTurns: z.number().step(1).min(0).default(2),
+      minSavedTokens: z.number().step(1).min(0).default(4096)
+    }),
     compressPrompt: z.string().default(DEFAULT_COMPRESS_PROMPT)
   })
 });
@@ -159,7 +165,16 @@ export interface ResolvedEngineConfig {
   readonly compactionRetries: number;
   readonly maxOverflowRetries: number;
   readonly auto: boolean;
+  readonly coldPrune: ResolvedColdPruneConfig;
   readonly compressPrompt: string;
+}
+
+/** Model-free pruning policy for the first turn after a long idle gap. */
+export interface ResolvedColdPruneConfig {
+  readonly enabled: boolean;
+  readonly idleMs: number;
+  readonly protectRecentTurns: number;
+  readonly minSavedTokens: number;
 }
 
 /** The complete resolved, frozen plugin snapshot. */
@@ -226,6 +241,8 @@ export function resolvePluginConfig(config: PluginConfig): ResolvedPluginConfig 
   if (retainRatio >= thresholdRatio) {
     throw new Error('dsh-auxiliary: engine.retainRatio must be less than engine.thresholdRatio');
   }
+  const coldPrune = engine.coldPrune ?? {};
+  const coldPruneIdleHours = coldPrune.idleHours ?? 24;
 
   return deepFreeze({
     vision: {
@@ -272,6 +289,12 @@ export function resolvePluginConfig(config: PluginConfig): ResolvedPluginConfig 
       compactionRetries: engine.compactionRetries ?? 1,
       maxOverflowRetries: engine.maxOverflowRetries ?? 1,
       auto: engine.auto ?? true,
+      coldPrune: {
+        enabled: coldPrune.enabled ?? false,
+        idleMs: coldPruneIdleHours * 60 * 60 * 1000,
+        protectRecentTurns: coldPrune.protectRecentTurns ?? 2,
+        minSavedTokens: coldPrune.minSavedTokens ?? 4096
+      },
       compressPrompt: typeof engine.compressPrompt === 'string' && engine.compressPrompt.length > 0 ? engine.compressPrompt : DEFAULT_COMPRESS_PROMPT
     }
   });
